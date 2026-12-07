@@ -5,8 +5,7 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
@@ -14,21 +13,17 @@ env:
   TAG: ${{ github.ref_name }}
   GOTOOLCHAIN: local
 jobs:
-  audit:
-    # 알려진 취약점이 닿는 의존성이 있으면 릴리스를 만들지 않는다.
+  prepare:
+    name: Validate tag and toolchain
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      go_version: ${{ steps.go.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
-        with:
-          go-version-file: go.mod
-          check-latest: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
       - name: Validate release tag
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -41,12 +36,29 @@ jobs:
             echo "::error::$TAG is not a vX.Y.Z tag."
             exit 1
           fi
-      - run: npm ci
-      - run: npm audit --omit=dev
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: Read Go toolchain version
+        id: go
+        run: |
+          image=$(sed -n 's/^FROM golang:\([0-9][0-9.]*\)-bookworm@sha256:[0-9a-f]\{64\} AS build$/\1/p' deploy/Dockerfile)
+          toolchain=$(sed -n 's/^toolchain go\([0-9][0-9.]*\)$/\1/p' go.mod)
+          if [ -z "$image" ] || [ "$image" != "$toolchain" ]; then
+            echo "::error::deploy/Dockerfile builds with Go '$image' and go.mod names toolchain '$toolchain'. Keep them equal."
+            exit 1
+          fi
+          echo "version=$image" >> "$GITHUB_OUTPUT"
+
+  verify:
+    # check.yml이 고정 Go 툴체인(1.26.x)으로 gofmt·go vet·go test·govulncheck·npm audit·svelte-check·test:unit·번들 검증을 수행한다.
+    needs: prepare
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check.yml
 
   web:
+    needs: prepare
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -66,8 +78,10 @@ jobs:
           if-no-files-found: error
 
   server:
-    needs: web
+    needs: [prepare, web]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     strategy:
       fail-fast: true
       matrix:
@@ -84,7 +98,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version-file: go.mod
+          go-version: ${{ needs.prepare.outputs.go_version }}
           check-latest: false
       - uses: actions/download-artifact@v4
         with:
@@ -115,7 +129,10 @@ jobs:
 
   image:
     # 이미지 빌더는 Linux arm64 컨테이너 엔진이 필요하다.
+    needs: prepare
     runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
     env:
       IMAGE_OUT: ${{ github.workspace }}/image-out
     steps:
@@ -124,7 +141,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version-file: go.mod
+          go-version: ${{ needs.prepare.outputs.go_version }}
           check-latest: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -157,7 +174,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [audit, server, image]
+    needs: [verify, server, image]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

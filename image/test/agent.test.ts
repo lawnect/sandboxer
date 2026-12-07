@@ -28,7 +28,7 @@ const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("he
 let vm: Awaited<ReturnType<typeof createKernel>>;
 let agent: AgentClient;
 const agentLog: string[] = [];
-const pagePath = "/tmp/agent-page/page.html";
+const pagePath = "/opt/sandboxer/share/agent-test/page.html";
 
 const sh = async (command: string, options: { input?: string; timeoutSeconds?: number } = {}) =>
   agent.run({ shell: command, input: options.input, timeoutSeconds: options.timeoutSeconds ?? 60 });
@@ -74,10 +74,15 @@ before(async () => {
   await agent.start();
   const started = await startSession("about:blank");
   console.log("session.start", JSON.stringify(started));
-  // 시험 페이지는 agent 계정이 쓰고 browser 계정의 Chromium이 연다(둘 다 읽을 수 있는 /tmp 아래).
-  await agent.files.mkdir("/tmp/agent-page", { parents: true, mode: 0o755 });
-  await agent.files.write(pagePath, readFileSync(new URL("./agent-page.html", import.meta.url)), { mode: 0o644 });
-  await agent.files.write("/tmp/agent-page/page2.html", "<!doctype html><meta charset=utf-8><title>Second page</title><h1>Second</h1>", { mode: 0o644 });
+  // 게스트 에이전트는 /opt/sandboxer/share/ 아래의 file: URL만 허용하므로 시험 페이지를 root로 그 아래에 배치한다.
+  const putPage = async (dest: string, content: string) => {
+    const res = await vm.exec("sh", ["-ec", 'umask 022; mkdir -p /opt/sandboxer/share/agent-test; cat > "$1"', "_", dest], {
+      user: "root", input: content, signal: AbortSignal.timeout(60_000),
+    });
+    assert.equal(res.exitCode, 0, String(res.stderr));
+  };
+  await putPage(pagePath, readFileSync(new URL("./agent-page.html", import.meta.url), "utf8"));
+  await putPage("/opt/sandboxer/share/agent-test/page2.html", "<!doctype html><meta charset=utf-8><title>Second page</title><h1>Second</h1>");
 }, { timeout: 600_000 });
 
 after(async () => {
@@ -415,7 +420,7 @@ describe("downloads, clipboard and pasting", () => {
 });
 
 describe("browser", () => {
-  const url = "file:///tmp/agent-page/page.html";
+  const url = "file://" + pagePath;
   const find = (nodes: { role: string; name?: string; ref?: string; value?: string }[], role: string, name: string) => {
     const node = nodes.find((n) => n.role === role && n.name === name);
     assert.ok(node, `no ${role} named ${name}`);

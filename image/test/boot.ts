@@ -94,12 +94,13 @@ try {
     new URL("./display.html", import.meta.url),
     "utf8",
   );
-  await run("sh", ["-ec", 'umask 077; cat > "$HOME/display.html"'], {
-    user: "browser",
+  // 게스트 에이전트는 내장 정적 페이지 디렉터리(/opt/sandboxer/share/) 아래의 file: URL만 허용한다.
+  await run("sh", ["-ec", 'umask 022; cat > /opt/sandboxer/share/boot-display.html'], {
+    user: "root",
     input: html,
   });
-  await run("sh", ["-ec", 'umask 077; cat > "$HOME/display.css"'], {
-    user: "browser", input: await readFile(new URL("./display.css", import.meta.url), "utf8"),
+  await run("sh", ["-ec", 'umask 022; cat > /opt/sandboxer/share/display.css'], {
+    user: "root", input: await readFile(new URL("./display.css", import.meta.url), "utf8"),
   });
   // 화면과 브라우저는 에이전트 데몬의 session.start가 세운다. 데몬은 root로 한 번 띄운다.
   agent = new AgentClient(() => vm.spawn("/opt/sandboxer/bin/sandboxer-guest", ["agent"], { pty: false, user: "root" }), {
@@ -107,7 +108,7 @@ try {
   });
   const hello = await agent.start();
   console.log("agent hello", JSON.stringify({ agent: hello.agent, ops: hello.ops.length }));
-  await agent.session.start("file:///home/browser/display.html", { signal: AbortSignal.timeout(120_000) });
+  await agent.session.start("file:///opt/sandboxer/share/boot-display.html", { signal: AbortSignal.timeout(120_000) });
   await shell(
     "export DISPLAY=:0 XAUTHORITY=/run/sandboxer-display/authority; for n in $(seq 1 60); do if xdpyinfo >/dev/null 2>&1; then exit 0; fi; sleep 0.5; done; exit 1",
     "browser",
@@ -134,7 +135,7 @@ try {
   assert.equal(new TextDecoder().decode(who.stdout).trim(), "agent");
   const tabs = await agent.browser.tabs();
   assert.equal(tabs.length, 1);
-  assert.equal(tabs[0].url, "file:///home/browser/display.html");
+  assert.equal(tabs[0].url, "file:///opt/sandboxer/share/boot-display.html");
   console.log("agent", JSON.stringify({ exec: "agent", tabs: tabs.length }));
   console.log("PASS guest image checks");
 } catch (error) {
