@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "host.v1.schema.json",
+  "title": "Sandboxer host protocol, version 1",
+  "description": "Public protocol between a host application and the sandbox page. One WebSocket carries JSON text messages of at most 8388608 bytes; every message is an object with a `t` that names its type. `pageMessage` goes page to host, `hostMessage` goes host to page. Unknown types and unknown fields are refused. The TypeScript form is host.v1.ts.",
+  "x-protocolVersion": 1,
+  "x-maxMessageBytes": 8388608,
+  "x-maxInputBytes": 4194304,
+  "x-pageMessages": ["hello", "resume", "ready", "state", "progress", "result", "proxyGrantRequest", "closed"],
+  "x-hostMessages": ["welcome", "reject", "resumed", "request", "cancel", "proxyGrant", "closed"],
+  "x-ops": {
+    "session.status": { "capability": null },
+    "exec.start": { "capability": "exec" },
+    "files.read": { "capability": "files" },
+    "files.write": { "capability": "files" },
+    "files.list": { "capability": "files" },
+    "files.stat": { "capability": "files" },
+    "files.mkdir": { "capability": "files" },
+    "files.remove": { "capability": "files" },
+    "files.rename": { "capability": "files" },
+    "browser.tabs.list": { "capability": "browser" },
+    "browser.tabs.new": { "capability": "browser" },
+    "browser.tabs.close": { "capability": "browser" },
+    "browser.tabs.activate": { "capability": "browser" },
+    "browser.navigate": { "capability": "browser" },
+    "browser.back": { "capability": "browser" },
+    "browser.forward": { "capability": "browser" },
+    "browser.reload": { "capability": "browser" },
+    "browser.screenshot": { "capability": "browser" },
+    "browser.read": { "capability": "browser" },
+    "browser.click": { "capability": "browser" },
+    "browser.type": { "capability": "browser" },
+    "browser.fill": { "capability": "browser" },
+    "browser.key": { "capability": "browser" },
+    "browser.scroll": { "capability": "browser" }
+  },
+  "oneOf": [
+    { "$ref": "#/$defs/pageMessage" },
+    { "$ref": "#/$defs/hostMessage" }
+  ],
+  "$defs": {
+    "protocolVersion": { "type": "integer", "minimum": 1, "maximum": 1000, "description": "Versions this document defines: 1." },
+    "requestId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "Chosen by the host, unique within a session." },
+    "base64": { "type": "string", "contentEncoding": "base64", "pattern": "^[A-Za-z0-9+/]*={0,2}$" },
+    "opaqueId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+    "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]{16,512}$" },
+    "jwt": { "type": "string", "maxLength": 8192, "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$" },
+    "control": { "enum": ["user", "agent"] },
+    "visibility": { "enum": ["visible", "hidden", "frozen"] },
+    "capability": { "enum": ["exec", "files", "browser", "control"] },
+    "closedReason": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "Short snake_case code. Page: page_closed, superseded, boot_failed, resume_failed, lock_lost. Host: host_ended, time_limit, signed_out, superseded, server_shutdown." },
+    "rejectReason": { "enum": ["invalid_code", "unsupported_version", "invalid_resume", "unavailable"] },
+    "errorCode": {
+      "enum": [
+        "bad_request", "unknown_op", "busy", "not_found", "permission_denied", "exists", "is_directory", "not_directory",
+        "invalid_path", "too_large", "io_error", "timeout", "cancelled", "protocol", "exec_failed",
+        "browser_unavailable", "browser_error", "not_allowed", "stale_ref", "not_visible", "internal", "exited",
+        "not_ready", "connection_lost", "session_closed"
+      ]
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "packages": {
+          "type": "object",
+          "description": "Packages the host wants available, by package manager. The AI cannot change this list.",
+          "properties": {
+            "debian": { "$ref": "#/$defs/packageNames" },
+            "pip": { "$ref": "#/$defs/packageNames" },
+            "npm": { "$ref": "#/$defs/packageNames" }
+          },
+          "additionalProperties": false
+        },
+        "keepLogins": { "type": "boolean", "description": "Keep the browser profile (site logins) on the data disk. Default false: the profile stays in memory and ends with the session." },
+        "syncIntervalSeconds": { "type": "integer", "minimum": 2, "maximum": 600, "description": "How often the page saves the guest's writes to browser storage. Default 15. At most this much recent work can be lost when the tab dies." },
+        "diskSizeMiB": { "type": "integer", "minimum": 1024, "maximum": 65536, "description": "Size limit of the data disk in MiB. Default 4096. It can grow but never shrink; only written blocks use browser storage." }
+      },
+      "additionalProperties": false
+    },
+    "packageNames": { "type": "array", "maxItems": 500, "items": { "type": "string", "minLength": 1, "maxLength": 128 } },
+    "errorBody": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "$ref": "#/$defs/errorCode" },
+        "message": { "type": "string", "maxLength": 4096 }
+      },
+      "additionalProperties": false
+    },
+
+    "pageMessage": {
+      "oneOf": [
+        { "$ref": "#/$defs/hello" },
+        { "$ref": "#/$defs/resume" },
+        { "$ref": "#/$defs/ready" },
+        { "$ref": "#/$defs/state" },
+        { "$ref": "#/$defs/progress" },
+        { "$ref": "#/$defs/result" },
+        { "$ref": "#/$defs/proxyGrantRequest" },
+        { "$ref": "#/$defs/closed" }
+      ]
+    },
+    "hostMessage": {
+      "oneOf": [
+        { "$ref": "#/$defs/welcome" },
+        { "$ref": "#/$defs/reject" },
+        { "$ref": "#/$defs/resumed" },
+        { "$ref": "#/$defs/request" },
+        { "$ref": "#/$defs/cancel" },
+        { "$ref": "#/$defs/proxyGrant" },
+        { "$ref": "#/$defs/closed" }
+      ]
+    },
+
+    "hello": {
+      "type": "object",
+      "description": "First message of a new session. `code` is the one-time code the page fetched from the host's authorize address.",
+      "required": ["t", "protocolVersion", "code", "capabilities"],
+      "properties": {
+        "t": { "const": "hello" },
+        "protocolVersion": { "$ref": "#/$defs/protocolVersion" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "capabilities": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/capability" } }
+      },
+      "additionalProperties": false,
+      "examples": [{ "t": "hello", "protocolVersion": 1, "code": "6mL3pQ0xv4kYb2n9sT1uWc", "capabilities": ["exec", "files", "browser", "control"] }]
+    },
+    "resume": {
+      "type": "object",
+      "description": "First message after a dropped connection (or a hand-over to another window). Each token works once.",
+      "required": ["t", "protocolVersion", "resumeToken"],
+      "properties": {
+        "t": { "const": "resume" },
+        "protocolVersion": { "$ref": "#/$defs/protocolVersion" },
+        "resumeToken": { "$ref": "#/$defs/token" }
+      },
+      "additionalProperties": false,
+      "examples": [{ "t": "resume", "protocolVersion": 1, "resumeToken": "cT8mA5vN2xK0qZ7wL4yH1e" }]
+    },
+    "ready": {
+      "type": "object",
+      "description": "The guest has booted and the agent accepts requests. Sent once per window, and again after a window takes over a session.",
+      "required": ["t"],
+      "properties": { "t": { "const": "ready" } },
+      "additionalProperties": false,
+      "examples": [{ "t": "ready" }]
+    },
+    "state": {
+      "type": "object",
+      "description": "Who has control and whether the window is shown. Sent after `ready` and on every change. While `control` is `user` the page holds new requests.",
+      "required": ["t", "control", "visibility"],
+      "properties": {
+        "t": { "const": "state" },
+        "control": { "$ref": "#/$defs/control" },
+        "visibility": { "$ref": "#/$defs/visibility" }
+      },
+      "additionalProperties": false,
+      "examples": [{ "t": "state", "control": "user", "visibility": "visible" }]
+    },
+    "progress": {
+      "type": "object",
+      "description": "An event of a running request. `held` means the page keeps the request until the user hands control back. `started`, `stdout`, `stderr` and `data` come from the agent; `stdout`, `stderr` and `data` carry `{data: base64}`.",
+      "required": ["t", "id", "name"],
+      "properties": {
+        "t": { "const": "progress" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "data": { "type": "object" }
+      },
+      "additionalProperties": false,
+      "examples": [{ "t": "progress", "id": 7, "name": "stdout", "data": { "data": "aGVsbG8K" } }]
+    },
+    "result": {
+      "type": "object",
+      "description": "Ends a request, exactly once.",
+      "required": ["t", "id", "ok"],
+      "properties": {
+        "t": { "const": "result" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "ok": { "type": "boolean" },
+        "result": { "type": "object" },
+        "error": { "$ref": "#/$defs/errorBody" }
+      },
+      "oneOf": [
+        { "properties": { "ok": { "const": true } }, "required": ["result"], "not": { "required": ["error"] } },
+        { "properties": { "ok": { "const": false } }, "required": ["error"], "not": { "required": ["result"] } }
+      ],
+      "additionalProperties": false,
+      "examples": [
+        { "t": "result", "id": 7, "ok": true, "result": { "exitCode": 0 } },
+        { "t": "result", "id": 8, "ok": false, "error": { "code": "not_found", "message": "stat /nope: no such file or directory" } }
+      ]
+    },
+    "proxyGrantRequest": {
+      "type": "object",
+      "description": "Asks the host for a fresh `proxyGrant` before the current one expires. The host may answer or stay silent; without a new grant the sandbox loses network access when the current one expires.",
+      "required": ["t"],
+      "properties": { "t": { "const": "proxyGrantRequest" } },
+      "additionalProperties": false,
+      "examples": [{ "t": "proxyGrantRequest" }]
+    },
+    "closed": {
+      "type": "object",
+      "description": "Ends the session. Either side may send it; the other side stops using the session.",
+      "required": ["t", "reason"],
+      "properties": {
+        "t": { "const": "closed" },
+        "reason": { "$ref": "#/$defs/closedReason" }
+      },
+      "additionalProperties": false,
+      "examples": [{ "t": "closed", "reason": "time_limit" }]
+    },
+
+    "welcome": {
+      "type": "object",
+      "description": "Answers `hello`. `subject` is an opaque stable id for the host user (an HMAC of the user id, never a raw id or email). `proxyGrant` is a JWT signed by the host (EdDSA or ES256, `kid`, claims iss, aud, sub, sid, iat, exp, jti). `diskKey` is 32 bytes, base64url, derived per host and subject; the page keeps it in memory only.",
+      "required": ["t", "protocolVersion", "sessionId", "subject", "displayName", "proxyGrant", "resumeToken", "diskKey", "settings"],
+      "properties": {
+        "t": { "const": "welcome" },
+        "protocolVersion": { "$ref": "#/$defs/protocolVersion" },
+        "sessionId": { "$ref": "#/$defs/opaqueId" },
+        "subject": { "$ref": "#/$defs/opaqueId" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "proxyGrant": { "$ref": "#/$defs/jwt" },
+        "resumeToken": { "$ref": "#/$defs/token" },
+        "diskKey": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" },
+        "settings": { "$ref": "#/$defs/settings" }
+      },
+      "additionalProperties": false
+    },
+    "reject": {
+      "type": "object",
+      "description": "Refuses `hello` or `resume`. The host closes the connection afterwards.",
+      "required": ["t", "reason"],
+      "properties": {
+        "t": { "const": "reject" },
+        "reason": { "$ref": "#/$defs/rejectReason" }
+      },
+      "additionalProperties": false,
+      "examples": [{ "t": "reject", "reason": "invalid_code" }]
+    },
+    "resumed": {
+      "type": "object",
+      "description": "Answers `resume` with the next token. The old token no longer works.",
+      "required": ["t", "resumeToken"],
+      "properties": {
+        "t": { "const": "resumed" },
+        "resumeToken": { "$ref": "#/$defs/token" }
+      },
+      "additionalProperties": false,
+      "examples": [{ "t": "resumed", "resumeToken": "pQ4vR9sB1nE6xW3tC8yU2k" }]
+    },
+    "request": {
+      "type": "object",
+      "description": "Runs one agent operation. `args` are the guest agent's arguments for the operation; `input` is the body for `files.write`.",
+      "required": ["t", "id", "op", "args"],
+      "properties": {
+        "t": { "const": "request" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "op": { "enum": [
+          "session.status", "exec.start",
+          "files.read", "files.write", "files.list", "files.stat", "files.mkdir", "files.remove", "files.rename",
+          "browser.tabs.list", "browser.tabs.new", "browser.tabs.close", "browser.tabs.activate",
+          "browser.navigate", "browser.back", "browser.forward", "browser.reload",
+          "browser.screenshot", "browser.read", "browser.click", "browser.type", "browser.fill", "browser.key", "browser.scroll"
+        ] },
+        "args": { "type": "object" },
+        "input": { "$ref": "#/$defs/base64", "description": "At most 4194304 raw bytes." }
+      },
+      "additionalProperties": false,
+      "examples": [{ "t": "request", "id": 7, "op": "exec.start", "args": { "shell": "echo hello" } }]
+    },
+    "cancel": {
+      "type": "object",
+      "description": "Stops a running or held request. It still ends with `result`.",
+      "required": ["t", "id"],
+      "properties": {
+        "t": { "const": "cancel" },
+        "id": { "$ref": "#/$defs/requestId" }
+      },
+      "additionalProperties": false,
+      "examples": [{ "t": "cancel", "id": 7 }]
+    },
+    "proxyGrant": {
+      "type": "object",
+      "description": "A fresh signed grant that extends the sandbox's proxy session.",
+      "required": ["t", "proxyGrant"],
+      "properties": {
+        "t": { "const": "proxyGrant" },
+        "proxyGrant": { "$ref": "#/$defs/jwt" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

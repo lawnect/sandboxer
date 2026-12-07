@@ -1,0 +1,15 @@
+{
+  "name": "@sandboxer/minimal-host",
+  "version": "0.1.0-dev",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": "./src/server.ts",
+  "scripts": {
+    "dev": "node --disable-warning=ExperimentalWarning src/cli.ts dev",
+    "host": "node --disable-warning=ExperimentalWarning src/cli.ts host"
+  },
+  "dependencies": {
+    "@sandboxer/sdk": "*"
+  }
+}

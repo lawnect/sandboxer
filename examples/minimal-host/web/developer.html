@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Example Host</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body data-view="developer">
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span id="host-name">Example Host</span></div>
+    <div id="account" hidden>
+      <span id="user-name"></span>
+      <button id="sign-out" type="button" class="quiet">Sign out</button>
+    </div>
+  </header>
+  <main class="wide">
+    <section id="signin" class="card narrow" hidden aria-labelledby="signin-title">
+      <h1 id="signin-title">Sign in</h1>
+      <p class="lead" id="signin-hint">Demo mode: sign in with any username, no password required.</p>
+      <p class="back-row"><a href="/" id="signin-link">Sign in</a></p>
+    </section>
+    <section id="workspace" class="card" hidden aria-labelledby="console-title">
+      <div class="card-head">
+        <h1 id="console-title">Developer tools</h1>
+        <span id="sandbox-state" class="state" role="status" data-state="none"><span class="dot" aria-hidden="true"></span><span id="state-label"></span></span>
+      </div>
+      <p class="lead" id="console-hint">Send host-side agent requests directly to the active sandbox session.</p>
+      <p class="back-row"><a href="/" id="back-link">Back to sandbox</a></p>
+      <h2 id="exec-title">Execute command</h2>
+      <form id="exec-form" class="row">
+        <label for="command" id="command-label" class="sr-only">Command</label>
+        <input id="command" name="command" autocomplete="off" spellcheck="false" value="echo hello from the sandbox; uname -sm">
+        <button type="submit" id="exec-button" class="primary">Run</button>
+      </form>
+      <pre id="exec-out" aria-live="polite"></pre>
+      <h2 id="files-title">List files</h2>
+      <form id="files-form" class="row">
+        <label for="path" id="path-label" class="sr-only">Path</label>
+        <input id="path" name="path" autocomplete="off" spellcheck="false" value="/home/agent">
+        <button type="submit" id="files-button" class="primary">List files</button>
+      </form>
+      <ul id="files-out" class="listing" aria-live="polite"></ul>
+      <h2 id="browser-title">Control browser</h2>
+      <form id="browser-form" class="row">
+        <label for="address" id="address-label" class="sr-only">URL</label>
+        <input id="address" name="address" autocomplete="off" spellcheck="false" value="https://example.com/">
+        <button type="submit" id="go-button" class="primary">Open URL</button>
+        <button type="button" id="shot-button" class="quiet">Take screenshot</button>
+      </form>
+      <p id="browser-out" class="note" aria-live="polite"></p>
+      <img id="shot" alt="" hidden>
+      <p id="error" class="error" role="alert"></p>
+    </section>
+  </main>
+</body>
+</html>

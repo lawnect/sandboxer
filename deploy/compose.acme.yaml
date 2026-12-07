@@ -1,0 +1,46 @@
+# 서버 혼자 Let's Encrypt 인증서를 받아 80·443에서 직접 받는 예시다(--tls=acme). 앞단 프록시가 없다.
+#   cd deploy
+#   export SANDBOXER_DOMAIN=sandbox.example.com
+#   export SANDBOXER_ACME_EMAIL=admin@example.com        # 선택. CA가 문제를 알릴 주소
+#   docker compose -f compose.acme.yaml up -d --build
+# 공개 인터넷에서 이 서버의 80번과 443번 포트에 닿아야 한다(방화벽·보안 그룹). 80은 HTTP-01 확인과 https 이동에, 443은 TLS-ALPN-01 확인과 서비스에 쓴다.
+# 처음 시험할 때는 Let's Encrypt 스테이징을 쓴다(한도가 훨씬 넉넉하다. 브라우저는 믿지 않는 인증서다):
+#   export SANDBOXER_ACME_DIRECTORY=https://acme-staging-v02.api.letsencrypt.org/directory
+#
+# 낮은 포트: 서버는 비 root(65532)라 컨테이너 안에서는 8080·8443을 열고, 호스트의 80·443을 이 포트에 연결한다(ports). 권한을 따로 줄 필요가 없다.
+# 인증서와 ACME 계정 키는 데이터 볼륨의 /data/acme(스테이징 같은 다른 CA는 /data/acme-<8자>, 권한 700)에 쌓인다. 백업에 이 폴더를 포함한다(docs/OPERATIONS.md).
+# 관리 콘솔: 컨테이너 안에서 0.0.0.0에 열리므로(루프백이 아님) 같은 인증서로 TLS를 쓴다. 호스트의 127.0.0.1:8081에만 공개한다.
+#   ssh -L 8081:127.0.0.1:8081 user@server  →  https://localhost:8081/ (인증서 이름 불일치 경고가 뜨는 것이 정상이다. 인증서는 공개 이름용이다)
+name: sandboxer-acme
+
+services:
+  sandboxer:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command:
+      - serve
+      - --data-dir=/data
+      - --public-url=${SANDBOXER_PUBLIC_URL:-https://${SANDBOXER_DOMAIN:?set SANDBOXER_DOMAIN to the public host name}}
+      - --tls=acme
+      - --acme-email=${SANDBOXER_ACME_EMAIL:-}
+      - --acme-directory=${SANDBOXER_ACME_DIRECTORY:-}
+      - --https-listen=0.0.0.0:8443
+      - --http-listen=0.0.0.0:8080
+      - --admin-listen=0.0.0.0:8081
+      - --admin-host=${SANDBOXER_DOMAIN}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp
+    volumes:
+      - sandboxer-data:/data
+    ports:
+      - "${SANDBOXER_HTTP_PORT:-80}:8080"
+      - "${SANDBOXER_HTTPS_PORT:-443}:8443"
+      - "127.0.0.1:${SANDBOXER_ADMIN_PORT:-8081}:8081"
+
+volumes:
+  sandboxer-data:

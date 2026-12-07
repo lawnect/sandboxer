@@ -1,0 +1,29 @@
+# 브라우저와 리눅스 샌드박스 보조 프로그램
+chromium
+chromium-sandbox
+# 한글과 라틴 문자 글꼴
+fonts-nanum
+fonts-liberation
+# 중국어·일본어 글자와 이모지 글꼴
+fonts-noto-cjk
+fonts-noto-color-emoji
+# 명령 실행 환경과 패키지 관리자
+python3
+python3-pip
+python3-venv
+nodejs
+npm
+# 화면, 이름으로 찾는 입력 장치, X 인증과 준비 상태 확인
+xserver-xorg-core
+xserver-xorg-video-fbdev
+xserver-xorg-input-evdev
+xauth
+x11-utils
+# 시험이 게스트 창 이름을 읽는 도구
+xdotool
+# 브라우저 세션 버스와 HTTPS 클라이언트
+dbus
+ca-certificates
+curl
+# 데이터 디스크(/home)를 만들고 검사하고 늘리는 도구(mke2fs, e2fsck, resize2fs, fsfreeze용 util-linux는 기본 포함)
+e2fsprogs

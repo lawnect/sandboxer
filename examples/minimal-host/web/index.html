@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Example Host</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body data-view="home">
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true"></span><span id="host-name">Example Host</span></div>
+    <div id="account" hidden>
+      <span id="user-name"></span>
+      <button id="sign-out" type="button" class="quiet">Sign out</button>
+    </div>
+  </header>
+  <main>
+    <section id="signin" class="card narrow" hidden aria-labelledby="signin-title">
+      <h1 id="signin-title">Sign in</h1>
+      <p class="lead" id="signin-hint">Demo mode: sign in with any username, no password required.</p>
+      <form id="login-form" class="stack">
+        <label for="username" id="username-label">Username</label>
+        <input id="username" name="username" autocomplete="username" maxlength="40" required>
+        <button type="submit" id="signin-button" class="primary">Sign in</button>
+      </form>
+      <p id="login-error" class="error" role="alert"></p>
+    </section>
+    <!-- 이용자 화면: 가운데 큰 [샌드박스 시작] 하나. 샌드박스가 켜져 있을 때만 그 아래에 상태 한 줄이 보인다. -->
+    <div id="workspace" class="launch" hidden>
+      <button id="open" type="button" class="primary launch-button">Start sandbox</button>
+      <p id="sandbox-state" class="launch-state" data-state="none" role="status"><span class="dot" aria-hidden="true"></span><strong id="state-label"></strong><span id="state-note"></span></p>
+    </div>
+  </main>
+</body>
+</html>

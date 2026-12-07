@@ -1,0 +1,38 @@
+[
+  {
+    "name": "linux-7.3.4.tar.xz",
+    "url": "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.4.tar.xz",
+    "bytes": 162439264,
+    "sha256": "b11b6df8295e8e991ff040b71aaa4994a8b55caa23b6b092907f195b5840fd1f"
+  },
+  {
+    "name": "busybox-1.37.0.tar.bz2",
+    "url": "https://busybox.net/downloads/busybox-1.37.0.tar.bz2",
+    "bytes": 2565764,
+    "sha256": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4"
+  },
+  {
+    "name": "unkernel-df6d726.tar.gz",
+    "url": "https://codeload.github.com/pithings/unkernel/tar.gz/df6d726178d9f37b141a8f3af5f355cc36590f67",
+    "bytes": 3449830,
+    "sha256": "a70869fc9e8ae4c08e1317a52717292d0b373cfee5a9504bac73ecc09521f5a3"
+  },
+  {
+    "name": "busybox-aports-c3ef5d1.tar.gz",
+    "url": "https://gitlab.alpinelinux.org/alpine/aports/-/archive/c3ef5d10e6ef6528852c51f0564963e2f8c1be19/aports-c3ef5d10e6ef6528852c51f0564963e2f8c1be19.tar.gz?path=main/busybox",
+    "bytes": 75751,
+    "sha256": "950940b6fa4239604286b6e9c7eade8161e071d76867c1ec075a22c2e3c38f4a"
+  },
+  {
+    "name": "wland-0023837.tar.gz",
+    "url": "https://codeload.github.com/pithings/wland/tar.gz/002383796c74597894915157484431dd4afdf1f0",
+    "bytes": 1196949,
+    "sha256": "2d7116254d2aa9a2d71ae69cc4ab57311a82d6bae7a2e55c3f6bc01bb2c9cae9"
+  },
+  {
+    "name": "xwayland-satellite-0.8.3-1.fc43.src.rpm",
+    "url": "https://kojipkgs.fedoraproject.org/packages/xwayland-satellite/0.8.3/1.fc43/src/xwayland-satellite-0.8.3-1.fc43.src.rpm",
+    "bytes": 8310049,
+    "sha256": "f3c094b87e8d6b802c02a11b62252eb9fd52a85cd05aba8dcc9476d7adf631f3"
+  }
+]

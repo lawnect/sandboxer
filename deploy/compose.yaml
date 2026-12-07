@@ -1,0 +1,73 @@
+# 서버 + 앞단 Caddy(TLS 종료·인증서 자동 발급) 예시다. 서버는 --tls=proxy(기본)로 평문 8080을 Caddy에만 연다.
+#   cd deploy
+#   export SANDBOXER_DOMAIN=sandbox.example.com
+#   (SANDBOXER_PUBLIC_URL, SANDBOXER_SITE_ADDRESS, SANDBOXER_HTTP_PORT, SANDBOXER_HTTPS_PORT, SANDBOXER_ADMIN_PORT are optional overrides.)
+#   docker compose up -d --build
+# 관리 콘솔은 호스트의 127.0.0.1:8081에만 열린다. SSH 포트 포워딩으로 접속한다(docs/OPERATIONS.md).
+#
+# 접속 IP: 서버는 --trusted-proxies에 적은 Caddy의 주소에서 온 X-Forwarded-For·X-Forwarded-Proto만 믿는다. 그래서 compose 네트워크의 대역과
+# Caddy의 주소를 고정한다. 이미 쓰는 대역과 겹치면 SANDBOXER_EDGE_SUBNET, SANDBOXER_EDGE_RANGE(그 대역의 뒤쪽 절반, 서버가 받는 주소), SANDBOXER_PROXY_IP(앞쪽 절반, Caddy의 주소)를 함께 바꾼다.
+# Caddy가 아닌 호스트(포트 포워딩으로 오는 관리 콘솔 접속)는 믿는 목록에 없으므로 그쪽 머리글은 무시된다.
+name: sandboxer
+
+services:
+  sandboxer:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command:
+      - serve
+      - --data-dir=/data
+      - --public-url=${SANDBOXER_PUBLIC_URL:-https://${SANDBOXER_DOMAIN:?set SANDBOXER_DOMAIN to the public host name}}
+      - --listen=0.0.0.0:8080
+      - --admin-listen=0.0.0.0:8081
+      - --trusted-proxies=${SANDBOXER_PROXY_IP:-172.29.84.2}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp
+    volumes:
+      - sandboxer-data:/data
+    networks:
+      - edge
+    ports:
+      - "127.0.0.1:${SANDBOXER_ADMIN_PORT:-8081}:8081"
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    # 처음 설치에는 게스트 이미지가 없어 페이지 서버가 아직 뜨지 않는다. 그래도 Caddy는 먼저 뜨게 한다(그동안 502).
+    depends_on:
+      sandboxer:
+        condition: service_started
+    environment:
+      SANDBOXER_DOMAIN: ${SANDBOXER_DOMAIN:?set SANDBOXER_DOMAIN to the public host name}
+      SANDBOXER_SITE_ADDRESS: ${SANDBOXER_SITE_ADDRESS:-${SANDBOXER_DOMAIN}}
+    networks:
+      edge:
+        ipv4_address: ${SANDBOXER_PROXY_IP:-172.29.84.2}
+    ports:
+      - "${SANDBOXER_HTTP_PORT:-80}:80"
+      - "${SANDBOXER_HTTPS_PORT:-443}:443"
+      - "${SANDBOXER_HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${SANDBOXER_EDGE_SUBNET:-172.29.84.0/24}
+          # 이름 없이 붙는 컨테이너(서버)의 주소는 이 범위에서만 받는다. 앞단 프록시의 고정 주소와 겹치지 않는다.
+          ip_range: ${SANDBOXER_EDGE_RANGE:-172.29.84.128/25}
+
+volumes:
+  sandboxer-data:
+  caddy-data:
+  caddy-config:

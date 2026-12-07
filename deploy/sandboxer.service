@@ -1,0 +1,89 @@
+# systemd 서비스 예시다. 바이너리를 /usr/local/bin/sandboxer에 두고 sandboxer 사용자를 만든 뒤 쓴다.
+#   install -m 0755 sandboxer /usr/local/bin/sandboxer
+#   useradd --system --home-dir /var/lib/sandboxer --shell /usr/sbin/nologin sandboxer
+#   install -m 0644 sandboxer.service /etc/systemd/system/sandboxer.service
+#   systemctl daemon-reload && systemctl enable --now sandboxer
+#
+# TLS는 세 방식 중 하나를 고른다(docs/OPERATIONS.md). 아래 [Service]에서 ExecStart 블록 하나만 남기고 나머지는 지우거나 주석으로 둔다.
+#   A. proxy(기본): 앞단 프록시(Caddy·nginx 등)가 TLS를 끝낸다. 서버는 127.0.0.1:8080에서 평문으로 받는다.
+#   B. acme: 서버가 직접 Let's Encrypt 인증서를 받는다. 80·443을 열어야 하므로 맨 아래 권한 두 줄을 "B·C" 쪽으로 바꾼다.
+#   C. files: 사내 CA 인증서 파일을 쓴다. 80·443을 열면 B와 같이 권한 두 줄을 바꾼다(8443 같은 높은 포트면 필요 없다).
+[Unit]
+Description=Sandboxer sandbox page server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sandboxer
+Group=sandboxer
+
+# --- A. proxy ---
+# 서버는 같은 기계의 프록시(루프백)만 믿는다. 다른 기계의 프록시면 --trusted-proxies <프록시 주소>를 더한다.
+ExecStart=/usr/local/bin/sandboxer serve \
+    --data-dir /var/lib/sandboxer \
+    --public-url https://sandbox.example.com \
+    --listen 127.0.0.1:8080 \
+    --admin-listen 127.0.0.1:8081
+
+# --- B. acme --- (A의 ExecStart를 지우고 이 블록의 주석을 푼다)
+# 인증서와 ACME 계정 키는 /var/lib/sandboxer/acme(권한 700)에 쌓인다. 처음 시험할 때는 --acme-directory로 스테이징을 쓴다.
+#ExecStart=/usr/local/bin/sandboxer serve \
+#    --data-dir /var/lib/sandboxer \
+#    --public-url https://sandbox.example.com \
+#    --tls acme \
+#    --acme-email admin@example.com \
+#    --https-listen :443 \
+#    --http-listen :80 \
+#    --admin-listen 127.0.0.1:8081
+
+# --- C. files --- (A의 ExecStart를 지우고 이 블록의 주석을 푼다)
+# 인증서 파일은 sandboxer 사용자가 읽을 수 있어야 한다. 파일 내용이 바뀌면 1분 안에 다시 읽는다(재시작 필요 없음).
+#ExecStart=/usr/local/bin/sandboxer serve \
+#    --data-dir /var/lib/sandboxer \
+#    --public-url https://sandbox.example.com \
+#    --tls files \
+#    --tls-cert /etc/sandboxer/tls/fullchain.pem \
+#    --tls-key /etc/sandboxer/tls/privkey.pem \
+#    --https-listen :443 \
+#    --http-listen :80 \
+#    --admin-listen 127.0.0.1:8081
+
+Restart=on-failure
+RestartSec=5
+# /var/lib/sandboxer를 sandboxer 소유(0700)로 만들고 서비스가 쓸 수 있는 유일한 곳으로 둔다.
+StateDirectory=sandboxer
+StateDirectoryMode=0700
+LimitNOFILE=65536
+
+# 격리. 서버는 파일을 데이터 폴더에만 쓰고 소켓 통신만 한다.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+UMask=0077
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# 권한. 같은 지시어를 두 번 쓰면 빈 값이 앞의 값을 지우므로, 아래 두 묶음 가운데 하나만 남긴다.
+# A(또는 높은 포트의 C): 아무 권한도 주지 않는다.
+CapabilityBoundingSet=
+AmbientCapabilities=
+# B·C(443·80을 비 root로 열 때): 위 두 줄을 지우고 이 두 줄의 주석을 푼다. 이 권한 하나만 연다.
+#CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+#AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

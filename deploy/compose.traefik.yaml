@@ -1,0 +1,105 @@
+# 서버 + 앞단 Traefik(TLS 종료·Let's Encrypt 인증서 자동 발급) 예시다. 서버는 --tls=proxy이고, 라우팅은 파일 공급자(configs)로 준다(docker.sock을 열지 않는다).
+#   cd deploy
+#   export SANDBOXER_DOMAIN=sandbox.example.com
+#   export SANDBOXER_ACME_EMAIL=admin@example.com
+#   docker compose -f compose.traefik.yaml up -d --build
+# 관리 콘솔은 호스트의 127.0.0.1:8081에만 열린다(SSH 포트 포워딩, docs/OPERATIONS.md). Compose 2.23 이상이 필요하다(configs의 content).
+#
+# 점검한 것(docs/OPERATIONS.md "다른 프록시 점검표"):
+#  - WebSocket(Wisp): Traefik은 Upgrade를 따로 설정하지 않아도 넘긴다.
+#  - Host 보존: 기본으로 그대로 넘긴다.
+#  - X-Forwarded-*: Traefik이 첫 프록시이므로 들어오는 값을 믿지 않고 자기가 본 값을 싣는다(forwardedHeaders.trustedIPs를 주지 않는다).
+#  - 긴 연결: 응답 시간 제한(writeTimeout)은 기본 0(없음)이다. 요청 읽기 제한(readTimeout)은 기본 60초라 0(없음)으로 푼다.
+#  - 접근 기록: JSON 형식에서 RequestPath(/wisp/<세션 id> 포함)를 뺀다. 사용자 주소(ClientHost)와 상태는 남는다.
+# 서버는 compose 네트워크에서 Traefik의 주소(SANDBOXER_PROXY_IP)에서 온 요청의 접속 주소만 믿는다(--trusted-proxies).
+# 이미 쓰는 대역과 겹치면 SANDBOXER_EDGE_SUBNET, SANDBOXER_EDGE_RANGE(그 대역의 뒤쪽 절반, 서버가 받는 주소), SANDBOXER_PROXY_IP(앞쪽 절반, Traefik의 주소)를 함께 바꾼다.
+name: sandboxer-traefik
+
+services:
+  sandboxer:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command:
+      - serve
+      - --data-dir=/data
+      - --public-url=${SANDBOXER_PUBLIC_URL:-https://${SANDBOXER_DOMAIN:?set SANDBOXER_DOMAIN to the public host name}}
+      - --listen=0.0.0.0:8080
+      - --admin-listen=0.0.0.0:8081
+      - --trusted-proxies=${SANDBOXER_PROXY_IP:-172.29.85.2}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp
+    volumes:
+      - sandboxer-data:/data
+    networks:
+      - edge
+    ports:
+      - "127.0.0.1:${SANDBOXER_ADMIN_PORT:-8081}:8081"
+    expose:
+      - "8080"
+
+  traefik:
+    image: traefik:v3
+    restart: unless-stopped
+    # 처음 설치에는 게스트 이미지가 없어 페이지 서버가 아직 뜨지 않는다. 그래도 Traefik은 먼저 뜨게 한다(그동안 502).
+    depends_on:
+      sandboxer:
+        condition: service_started
+    command:
+      - --providers.file.filename=/etc/traefik/dynamic.yaml
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.web.http.redirections.entrypoint.permanent=true
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.transport.respondingtimeouts.readtimeout=0
+      - --certificatesresolvers.letsencrypt.acme.email=${SANDBOXER_ACME_EMAIL:-}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
+      - --accesslog=true
+      - --accesslog.format=json
+      - --accesslog.fields.names.RequestPath=drop
+    configs:
+      - source: traefik-dynamic
+        target: /etc/traefik/dynamic.yaml
+    networks:
+      edge:
+        ipv4_address: ${SANDBOXER_PROXY_IP:-172.29.85.2}
+    ports:
+      - "${SANDBOXER_HTTP_PORT:-80}:80"
+      - "${SANDBOXER_HTTPS_PORT:-443}:443"
+    volumes:
+      - traefik-acme:/letsencrypt
+
+configs:
+  traefik-dynamic:
+    content: |
+      http:
+        routers:
+          sandboxer:
+            rule: Host(`${SANDBOXER_DOMAIN:?set SANDBOXER_DOMAIN to the public host name}`)
+            entryPoints: [websecure]
+            service: sandboxer
+            tls:
+              certResolver: letsencrypt
+        services:
+          sandboxer:
+            loadBalancer:
+              servers:
+                - url: http://sandboxer:8080
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${SANDBOXER_EDGE_SUBNET:-172.29.85.0/24}
+          # 이름 없이 붙는 컨테이너(서버)의 주소는 이 범위에서만 받는다. 앞단 프록시의 고정 주소와 겹치지 않는다.
+          ip_range: ${SANDBOXER_EDGE_RANGE:-172.29.85.128/25}
+
+volumes:
+  sandboxer-data:
+  traefik-acme:

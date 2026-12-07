@@ -1,0 +1,7 @@
+:root { font-family: system-ui, sans-serif; --paper: #edf3f5; --ink: #182e39; --accent: #16768c; --verified: #b6ddcf; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--paper); color: var(--ink); }
+main { width: min(28rem, 75%); }
+.mark { width: 2rem; height: .35rem; background: var(--accent); }
+h1 { font-size: 2.25rem; font-weight: 550; letter-spacing: -.04em; margin: 1.1rem 0 .5rem; }
+p { margin: 0; }
+.verified { background: var(--verified); }

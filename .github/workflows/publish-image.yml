@@ -1,0 +1,142 @@
+name: Publish container images
+
+# 릴리스 태그 하나가 멀티플랫폼 컨테이너 이미지를 게시한다:
+#   vX.Y.Z -> ghcr.io/<repo>:vX.Y.Z (linux/amd64, linux/arm64)
+# 사전 릴리스 접미사(-rc.1 등)가 없는 태그는 :latest도 함께 갱신한다.
+# 같은 태그에서 workflow_dispatch로 수동 실행하면 해당 릴리스 이미지를 다시 빌드한다.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    name: Read the release tag
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.tag.outputs.image }}
+      version: ${{ steps.tag.outputs.version }}
+      latest: ${{ steps.tag.outputs.latest }}
+    steps:
+      - name: Parse tag
+        id: tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ "$REF_TYPE" != tag ]; then
+            echo "::error::Run this workflow from a vX.Y.Z tag."
+            exit 1
+          fi
+          case "$TAG" in
+            v*) version="${TAG#v}" ;;
+            *) echo "::error::$TAG is not a vX.Y.Z tag."; exit 1 ;;
+          esac
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::$version in $TAG is not a semantic version such as 0.0.1 or 1.0.0-rc.1."
+            exit 1
+          fi
+          latest=true
+          case "$version" in *-*) latest=false ;; esac
+          repo=$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          {
+            echo "image=ghcr.io/$repo"
+            echo "version=$version"
+            echo "latest=$latest"
+          } >> "$GITHUB_OUTPUT"
+          echo "Building ghcr.io/$repo v$version (latest: $latest)" >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    name: Verify Go and Web
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check.yml
+
+  build:
+    name: Build ${{ matrix.arch }}
+    needs: [release, verify]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.verify.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push architecture image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: VERSION=${{ needs.release.outputs.version }}
+          push: true
+          tags: ${{ needs.release.outputs.image }}:${{ github.sha }}-${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.release.outputs.version }}
+          cache-from: type=registry,ref=${{ needs.release.outputs.image }}:buildcache-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ needs.release.outputs.image }}:buildcache-${{ matrix.arch }},mode=max,ignore-error=true
+
+  publish:
+    name: Publish manifest
+    needs: [release, build]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish multi-platform manifest
+        env:
+          IMAGE: ${{ needs.release.outputs.image }}
+          VERSION: ${{ needs.release.outputs.version }}
+          LATEST: ${{ needs.release.outputs.latest }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -- --tag "$IMAGE:v$VERSION"
+          if [ "$LATEST" = true ]; then set -- "$@" --tag "$IMAGE:latest"; fi
+          docker buildx imagetools create "$@" "$IMAGE:$SHA-amd64" "$IMAGE:$SHA-arm64"

@@ -1,0 +1,87 @@
+name: Workspace checks
+
+# deploy/Dockerfile과 go.mod가 가리키는 동일한 Go 툴체인으로 정적 검사, 시험, 취약점 스캔을 실행한다.
+# 주간 스케줄로도 돌아 저장소 변경 없이 새로 공개된 표준 라이브러리 취약점도 잡는다.
+# 컨테이너 이미지 게시 워크플로(publish-image.yml)가 빌드 전 필수 게이트로 이 워크플로를 호출한다.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    name: Verify Go and Web
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Read the Go version the image builds with
+        id: go
+        run: |
+          image=$(sed -n 's/^FROM golang:\([0-9][0-9.]*\)-bookworm@sha256:[0-9a-f]\{64\} AS build$/\1/p' deploy/Dockerfile)
+          toolchain=$(sed -n 's/^toolchain go\([0-9][0-9.]*\)$/\1/p' go.mod)
+          if [ -z "$image" ] || [ "$image" != "$toolchain" ]; then
+            echo "::error::deploy/Dockerfile builds with Go '$image' and go.mod names toolchain '$toolchain'. Keep them equal, and pinned by digest in the Dockerfile."
+            exit 1
+          fi
+          echo "version=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+          check-latest: false
+
+      - name: Confirm the toolchain
+        env:
+          WANT: ${{ steps.go.outputs.version }}
+        run: test "$(go env GOVERSION)" = "go$WANT"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l cmd internal web)"
+
+      - name: Vet Go
+        run: go vet ./...
+
+      - name: Test Go
+        run: go test ./...
+
+      - name: Check Go vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Audit web dependencies
+        run: npm audit --omit=dev
+
+      - name: Type-check web
+        run: npm run check
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Build web
+        run: npm run build
+
+      - name: Verify bundled assets
+        run: go test -tags bundled ./web

@@ -1,0 +1,224 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn-svelte/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+:root {
+  /* 관리 콘솔과 동일한 Slate + Sky 토큰을 사용합니다. */
+  color-scheme: light;
+  --radius: 0;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.129 0.042 264.695);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.129 0.042 264.695);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.129 0.042 264.695);
+  --primary: oklch(0.5 0.134 242.749);
+  --primary-foreground: oklch(0.977 0.013 236.62);
+  --secondary: oklch(0.968 0.007 247.896);
+  --secondary-foreground: oklch(0.208 0.042 265.755);
+  --muted: oklch(0.968 0.007 247.896);
+  --muted-foreground: oklch(0.554 0.046 257.417);
+  --accent: oklch(0.5 0.134 242.749);
+  --accent-foreground: oklch(0.977 0.013 236.62);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.929 0.013 255.508);
+  --input: oklch(0.929 0.013 255.508);
+  --ring: oklch(0.704 0.04 256.788);
+  --screen: oklch(0.955 0.008 250);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.129 0.042 264.695);
+  --foreground: oklch(0.984 0.003 247.858);
+  --card: oklch(0.208 0.042 265.755);
+  --card-foreground: oklch(0.984 0.003 247.858);
+  --popover: oklch(0.208 0.042 265.755);
+  --popover-foreground: oklch(0.984 0.003 247.858);
+  --primary: oklch(0.443 0.11 240.79);
+  --primary-foreground: oklch(0.977 0.013 236.62);
+  --secondary: oklch(0.279 0.041 260.031);
+  --secondary-foreground: oklch(0.984 0.003 247.858);
+  --muted: oklch(0.279 0.041 260.031);
+  --muted-foreground: oklch(0.704 0.04 256.788);
+  --accent: oklch(0.443 0.11 240.79);
+  --accent-foreground: oklch(0.977 0.013 236.62);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.551 0.027 264.364);
+  --screen: oklch(0.095 0.028 265);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  html:lang(ko) {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+  body {
+    margin: 0;
+    color: var(--foreground);
+    background: var(--background);
+    @apply text-sm;
+  }
+  /* Fluent 아이콘은 원래 픽셀 크기(12·16·20·24px)로 그려 흐려지지 않게 합니다. */
+  svg[viewBox="0 0 12 12"]:not([class*="size-"]) { width: 12px; height: 12px; }
+  svg[viewBox="0 0 16 16"]:not([class*="size-"]) { width: 16px; height: 16px; }
+  svg[viewBox="0 0 20 20"]:not([class*="size-"]) { width: 20px; height: 20px; }
+  svg[viewBox="0 0 24 24"]:not([class*="size-"]) { width: 24px; height: 24px; }
+}
+
+#app {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  background: var(--screen);
+  container-type: size;
+  position: relative;
+}
+
+/* 게스트 화면은 부팅 때 정한 가로세로 비율을 지키며 남는 영역에 꽉 차게 보인다. */
+canvas {
+  display: block;
+  aspect-ratio: var(--aspect, 1.5);
+  width: min(100cqw, calc(100cqh * var(--aspect, 1.5)));
+  height: auto;
+  touch-action: none;
+  background: var(--screen);
+}
+canvas:focus-visible,
+main:has(.field:focus-visible) canvas {
+  outline: 1px solid var(--ring);
+  outline-offset: -1px;
+}
+
+/* 글자 입력과 조합(IME)을 받는 숨은 입력칸. 보이지 않지만 포커스를 받고, 후보 창이 이 위치에 뜬다. */
+.field {
+  pointer-events: none;
+  position: absolute;
+  left: 50%;
+  bottom: 3rem;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  overflow: hidden;
+  caret-color: transparent;
+  font-size: 16px;
+}
+
+.preview {
+  position: absolute;
+  z-index: 10;
+  max-width: min(24rem, calc(100% - 1rem));
+  padding: 0.125rem 0.5rem;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--primary);
+  border-bottom-width: 2px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.drop {
+  position: absolute;
+  inset: 0.75rem;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--primary);
+  background: color-mix(in oklch, var(--background) 85%, transparent);
+  color: var(--foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.plain {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+.plain:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* 파일 패널 항목·부가 텍스트 */
+.meta {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.meta[data-held] {
+  white-space: nowrap;
+}
+
+/* 관리 콘솔과 동일한 무전환(Lyra) 동작 */
+*,
+*::before,
+*::after {
+  transition: none !important;
+}
+
+[class*="animate-in"],
+[class*="animate-out"],
+[data-slot="sheet-content"],
+[data-slot="sheet-overlay"],
+[data-slot="dialog-overlay"],
+[data-slot="alert-dialog-overlay"] {
+  animation: none !important;
+}

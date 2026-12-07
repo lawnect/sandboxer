@@ -1,0 +1,186 @@
+name: Release
+# 태그(v*)를 밀면 서버 바이너리, 게스트 이미지, 체크섬, 대응 소스 묶음을 만들어 릴리스에 올린다.
+# GPL 소스 제공 의무 때문에 대응 소스 묶음은 이미지와 같은 릴리스에 올라가야 한다(docs/OPERATIONS.md).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+env:
+  TAG: ${{ github.ref_name }}
+  GOTOOLCHAIN: local
+jobs:
+  audit:
+    # 알려진 취약점이 닿는 의존성이 있으면 릴리스를 만들지 않는다.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Validate release tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" != tag ]; then
+            echo "::error::Run this workflow from a vX.Y.Z tag."
+            exit 1
+          fi
+          if ! printf '%s' "${TAG#v}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::$TAG is not a vX.Y.Z tag."
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm audit --omit=dev
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run test:unit
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+
+  server:
+    needs: web
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: arm64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+      # 시험은 러너 자신의 플랫폼에서 돈다(교차 빌드한 바이너리는 실행하지 않는다).
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go test -tags bundled ./web
+      - name: Build and package
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          version="${TAG#v}"
+          name="sandboxer-${TAG}-${GOOS}-${GOARCH}"
+          mkdir -p "stage/${name}/deploy"
+          go build -tags bundled -trimpath -ldflags="-s -w -X main.version=${version}" -o "stage/${name}/sandboxer" ./cmd/sandboxer
+          cp LICENSE THIRD_PARTY_NOTICES.md README.md "stage/${name}/"
+          cp deploy/Dockerfile deploy/compose.yaml deploy/compose.acme.yaml deploy/compose.traefik.yaml deploy/Caddyfile deploy/nginx.conf.example deploy/sandboxer.service "stage/${name}/deploy/"
+          tar -C stage -czf "${name}.tar.gz" "${name}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: sandboxer-*.tar.gz
+          if-no-files-found: error
+
+  image:
+    # 이미지 빌더는 Linux arm64 컨테이너 엔진이 필요하다.
+    runs-on: ubuntu-24.04-arm
+    env:
+      IMAGE_OUT: ${{ github.workspace }}/image-out
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build the image at release compression
+        run: go run ./cmd/sandboxer-image build --out "$IMAGE_OUT" --level 19
+      - name: Verify the image
+        run: go run ./cmd/sandboxer-image verify --out "$IMAGE_OUT"
+      - name: Boot check
+        run: node image/test/boot.ts "$IMAGE_OUT"/sandboxer-guest-*.erofs
+      - name: Collect the corresponding sources (all Debian source versions and the pinned upstream inputs)
+        run: go run ./cmd/sandboxer-image sources --out "$IMAGE_OUT"
+      - name: Package
+        run: |
+          mkdir release
+          cp "$IMAGE_OUT"/sandboxer-guest-*.erofs "$IMAGE_OUT/chunks.json" "$IMAGE_OUT/manifest.json" release/
+          cp "$IMAGE_OUT/SHA256SUMS" release/image-SHA256SUMS
+          # 우리 소스: 태그가 가리키는 트리 전체(이미지 조리법 image/ 포함)
+          git archive --format=tar.gz --prefix="sandboxer-${TAG}/" -o "release/sandboxer-source-${TAG}.tar.gz" "${TAG}"
+          # 고정한 업스트림 소스(리눅스, busybox, unkernel 등)와 색인
+          tar -C "$IMAGE_OUT/sources" -czf "release/sandboxer-sources-upstream-${TAG}.tar.gz" upstream index.json
+          # Debian 소스 전체. 릴리스 파일 하나가 2 GiB를 넘을 수 없어 조각으로 나눈다(cat 조각들 | tar -x).
+          tar -C "$IMAGE_OUT/sources" -cf - debian | split -b 1800m - "release/sandboxer-sources-debian-${TAG}.tar.part-"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: release/*
+          if-no-files-found: error
+
+  release:
+    needs: [audit, server, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: server-*
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+          path: assets
+      - name: Checksums
+        run: |
+          cd assets
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS SHA256SUMS
+          cat SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${TAG}" --verify-tag --title "${TAG}" --generate-notes assets/*

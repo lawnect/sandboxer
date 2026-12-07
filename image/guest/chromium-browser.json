@@ -1,0 +1,6 @@
+{
+  "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "PromptForDownloadLocation": false,
+  "DownloadDirectory": "/home/${user_name}/Downloads"
+}

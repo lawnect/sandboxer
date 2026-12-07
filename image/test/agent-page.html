@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Agent test page</title>
+<style>body{font:20px sans-serif;margin:20px}#out{min-height:40px;background:#e8f0ff;margin:12px 0}textarea{width:300px;height:60px}</style></head>
+<body>
+<h1>Agent test</h1>
+<p>Visible paragraph for reading.</p>
+<label>Name <input id="name" aria-label="Name"></label>
+<label>Memo <textarea id="memo" aria-label="Memo"></textarea></label>
+<button id="go" onclick="document.getElementById('out').textContent='Hello ' + document.getElementById('name').value; document.title='greeted'">Greet</button>
+<a href="page2.html">Next page</a>
+<div id="out"></div>
+<div style="height:3000px">tall</div>
+<button id="bottom" onclick="document.getElementById('out').textContent='bottom pressed'">Bottom</button>
+<script>try { localStorage.setItem('secret', 'storage-secret-456'); sessionStorage.setItem('secret', 'session-secret-789'); } catch (e) {}</script>
+</body></html>

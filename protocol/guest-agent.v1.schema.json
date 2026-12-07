@@ -1,0 +1,396 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "guest-agent.v1.schema.json",
+  "title": "Sandboxer guest agent protocol, version 1",
+  "description": "Internal protocol between the sandbox page and the guest agent daemon (`sandboxer-guest agent`). Not the public host protocol. Each frame is a 4-byte big-endian length followed by one UTF-8 JSON object of at most 4194304 bytes. `clientFrame` goes page to daemon, `serverFrame` goes daemon to page. `ops` lists every operation with its arguments, progress events and result.",
+  "x-protocolVersion": 1,
+  "x-internal": true,
+  "oneOf": [
+    { "$ref": "#/$defs/clientFrame" },
+    { "$ref": "#/$defs/serverFrame" }
+  ],
+  "$defs": {
+    "protocolVersion": { "const": 1 },
+    "requestId": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "base64": { "type": "string", "contentEncoding": "base64", "description": "At most 49152 raw bytes per chunk." },
+
+    "clientFrame": {
+      "oneOf": [
+        { "$ref": "#/$defs/reqFrame" },
+        { "$ref": "#/$defs/inFrame" },
+        { "$ref": "#/$defs/cancelFrame" }
+      ]
+    },
+    "serverFrame": {
+      "oneOf": [
+        { "$ref": "#/$defs/helloFrame" },
+        { "$ref": "#/$defs/resFrame" },
+        { "$ref": "#/$defs/evtFrame" }
+      ]
+    },
+
+    "reqFrame": {
+      "type": "object",
+      "description": "Starts one operation. The id must be new for the connection.",
+      "required": ["t", "id", "op"],
+      "properties": {
+        "t": { "const": "req" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "op": { "$ref": "#/$defs/opName" },
+        "args": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+    "inFrame": {
+      "type": "object",
+      "description": "A piece of the request's input stream (exec stdin, file body, pasted text). Send at most the credit the daemon granted; `eof` ends the stream.",
+      "required": ["t", "id"],
+      "properties": {
+        "t": { "const": "in" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "data": { "$ref": "#/$defs/base64" },
+        "eof": { "const": true }
+      },
+      "anyOf": [{ "required": ["data"] }, { "required": ["eof"] }],
+      "additionalProperties": false
+    },
+    "cancelFrame": {
+      "type": "object",
+      "description": "Asks the daemon to stop a running request. The request still ends with a `res` frame.",
+      "required": ["t", "id"],
+      "properties": { "t": { "const": "cancel" }, "id": { "$ref": "#/$defs/requestId" } },
+      "additionalProperties": false
+    },
+
+    "helloFrame": {
+      "type": "object",
+      "description": "The first frame the daemon sends. The page closes the connection when `version` differs from its own.",
+      "required": ["t", "version", "agent", "ops", "limits"],
+      "properties": {
+        "t": { "const": "hello" },
+        "version": { "$ref": "#/$defs/protocolVersion" },
+        "agent": { "type": "string", "description": "Daemon build." },
+        "ops": { "type": "array", "items": { "$ref": "#/$defs/opName" }, "uniqueItems": true },
+        "limits": {
+          "type": "object",
+          "required": ["maxFrameBytes", "chunkBytes", "inputWindow", "maxExec", "defaultExecTimeoutSeconds", "maxExecTimeoutSeconds", "defaultOutputBytes", "maxOutputBytes"],
+          "properties": {
+            "maxFrameBytes": { "const": 4194304 },
+            "chunkBytes": { "const": 49152 },
+            "inputWindow": { "type": "integer", "description": "Input bytes a request may have outstanding. The daemon grants it with `credit` events." },
+            "maxExec": { "type": "integer" },
+            "defaultExecTimeoutSeconds": { "type": "number" },
+            "maxExecTimeoutSeconds": { "type": "number" },
+            "defaultOutputBytes": { "type": "integer" },
+            "maxOutputBytes": { "type": "integer" }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "resFrame": {
+      "type": "object",
+      "description": "Ends a request, with a result or an error. Exactly one per request.",
+      "required": ["t", "id", "ok"],
+      "oneOf": [
+        { "properties": { "ok": { "const": true }, "result": { "type": "object" } }, "required": ["ok"] },
+        { "properties": { "ok": { "const": false }, "error": { "$ref": "#/$defs/error" } }, "required": ["ok", "error"] }
+      ],
+      "properties": {
+        "t": { "const": "res" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "ok": { "type": "boolean" },
+        "result": {},
+        "error": {}
+      },
+      "additionalProperties": false
+    },
+    "evtFrame": {
+      "type": "object",
+      "description": "Progress of a running request: output chunks, input credit, readiness.",
+      "required": ["t", "id", "name"],
+      "properties": {
+        "t": { "const": "evt" },
+        "id": { "$ref": "#/$defs/requestId" },
+        "name": { "enum": ["started", "stdout", "stderr", "data", "credit", "ready"] },
+        "data": { "type": "object" }
+      },
+      "additionalProperties": false
+    },
+
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "$ref": "#/$defs/errorCode" },
+        "message": { "type": "string", "description": "A human-readable English sentence with the real reason (kernel error text, path, browser message)." }
+      },
+      "additionalProperties": false
+    },
+    "errorCode": {
+      "enum": [
+        "bad_request", "unknown_op", "busy", "not_found", "permission_denied", "exists", "is_directory", "not_directory",
+        "invalid_path", "too_large", "io_error", "timeout", "cancelled", "protocol", "exec_failed",
+        "browser_unavailable", "browser_error", "not_allowed", "stale_ref", "not_visible", "internal"
+      ]
+    },
+
+    "opName": {
+      "enum": [
+        "session.start", "session.status",
+        "exec.start", "exec.kill",
+        "files.read", "files.write", "files.list", "files.stat", "files.mkdir", "files.remove", "files.rename",
+        "downloads.list", "downloads.put", "downloads.get",
+        "input.paste", "clipboard.read",
+        "browser.tabs.list", "browser.tabs.new", "browser.tabs.close", "browser.tabs.activate",
+        "browser.navigate", "browser.back", "browser.forward", "browser.reload",
+        "browser.screenshot", "browser.read", "browser.click", "browser.type", "browser.fill", "browser.key", "browser.scroll"
+      ]
+    },
+
+    "emptyObject": { "type": "object", "additionalProperties": false },
+    "dataEvent": {
+      "type": "object",
+      "required": ["data"],
+      "properties": { "data": { "$ref": "#/$defs/base64" } },
+      "additionalProperties": false
+    },
+    "creditEvent": {
+      "type": "object",
+      "required": ["bytes"],
+      "properties": { "bytes": { "type": "integer", "minimum": 1 } },
+      "additionalProperties": false
+    },
+
+    "fileInfo": {
+      "type": "object",
+      "required": ["type", "size", "mode", "modified"],
+      "properties": {
+        "name": { "type": "string" },
+        "path": { "type": "string" },
+        "type": { "enum": ["file", "dir", "symlink", "other"] },
+        "size": { "type": "integer", "minimum": 0 },
+        "mode": { "type": "integer", "description": "Unix permission bits including setuid, setgid and sticky." },
+        "modified": { "type": "integer", "description": "Milliseconds since the Unix epoch." },
+        "target": { "type": "string", "description": "Link target of a symlink." }
+      },
+      "additionalProperties": false
+    },
+
+    "tabId": { "type": "string", "minLength": 1, "description": "Browser tab id as listed by `browser.tabs.list`. Omit it to use the tab in front." },
+    "waitArgs": {
+      "properties": {
+        "tab": { "$ref": "#/$defs/tabId" },
+        "waitUntil": { "enum": ["load", "domcontentloaded", "networkidle", "none"], "default": "load" },
+        "timeoutSeconds": { "type": "number", "minimum": 0, "maximum": 600, "description": "0 means 30 seconds." }
+      }
+    },
+    "pageState": {
+      "type": "object",
+      "required": ["tab", "loaded"],
+      "properties": {
+        "tab": { "type": "string" },
+        "url": { "type": "string" },
+        "title": { "type": "string" },
+        "loaded": { "type": "boolean" },
+        "download": { "const": true, "description": "The URL started a download instead of a page." }
+      },
+      "additionalProperties": false
+    },
+    "readNode": {
+      "type": "object",
+      "required": ["role"],
+      "properties": {
+        "ref": { "type": "string", "pattern": "^e[0-9]+$", "description": "Handle for click, type, fill and scroll. Valid until the page changes." },
+        "role": { "type": "string", "description": "Accessibility role, or `text` for visible text." },
+        "name": { "type": "string" },
+        "value": { "type": "string" },
+        "url": { "type": "string" },
+        "level": { "type": "integer" },
+        "focused": { "type": "boolean" },
+        "checked": { "type": "boolean" },
+        "disabled": { "type": "boolean" },
+        "expanded": { "type": "boolean" },
+        "selected": { "type": "boolean" },
+        "required": { "type": "boolean" },
+        "readonly": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "x-opsDescription": "Each member is one operation. `args` is the request's args object, `input` says what the `in` frames carry, `events` are the progress events with their data, `result` is the result of a successful response. Operations not listed here are refused with `unknown_op`; there is no raw DevTools, cookie, storage or script operation.",
+  "x-ops": {
+    "session.start": {
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": { "type": "string", "description": "http, https, file or about:blank only. Default about:blank." },
+          "keepLogins": { "type": "boolean", "description": "Where Chromium keeps its profile. false (default): in memory under /run, gone when the session ends. true: in the browser account's home on the data disk (/home), so site logins survive a restart. The path is fixed in the daemon, not given by the request. The folder must have been prepared by opening the home disk with keep-logins, otherwise the request fails with not_found or io_error. It only applies when the browser is started; a running browser keeps the profile it has." }
+        },
+        "additionalProperties": false
+      },
+      "result": { "type": "object", "required": ["display", "browser"], "properties": { "display": { "enum": ["started", "running"] }, "browser": { "enum": ["started", "running"] }, "browserPid": { "type": "integer" } } }
+    },
+    "session.status": {
+      "args": { "$ref": "#/$defs/emptyObject" },
+      "result": { "type": "object", "required": ["display", "browser"], "properties": { "display": { "type": "boolean" }, "browser": { "type": "boolean" }, "browserPid": { "type": "integer" } } }
+    },
+    "exec.start": {
+      "description": "Runs a command as the agent account in a new process group with a clean environment. Give exactly one of argv and shell.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "argv": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "shell": { "type": "string", "description": "Run with /bin/sh -c." },
+          "cwd": { "type": "string", "description": "Relative paths are taken from the agent home." },
+          "env": { "type": "object", "additionalProperties": { "type": "string" } },
+          "input": { "type": "string", "description": "UTF-8 stdin sent at once." },
+          "inputBase64": { "$ref": "#/$defs/base64" },
+          "stdin": { "const": "pipe", "description": "Stream stdin with `in` frames." },
+          "timeoutSeconds": { "type": "number", "exclusiveMinimum": 0 },
+          "maxOutputBytes": { "type": "integer", "exclusiveMinimum": 0 }
+        },
+        "additionalProperties": false
+      },
+      "input": "stdin when `stdin` is `pipe`",
+      "events": { "started": { "type": "object", "required": ["pid"], "properties": { "pid": { "type": "integer" } } }, "stdout": { "$ref": "#/$defs/dataEvent" }, "stderr": { "$ref": "#/$defs/dataEvent" }, "credit": { "$ref": "#/$defs/creditEvent" } },
+      "result": {
+        "type": "object",
+        "required": ["pid", "exitCode", "signal", "timedOut", "truncated", "killed", "durationMs", "stdoutBytes", "stderrBytes"],
+        "properties": {
+          "pid": { "type": "integer" },
+          "exitCode": { "type": ["integer", "null"] },
+          "signal": { "type": ["string", "null"] },
+          "timedOut": { "type": "boolean" },
+          "truncated": { "type": "boolean", "description": "Output beyond the cap was dropped; the command still ran to its end." },
+          "killed": { "type": "boolean" },
+          "durationMs": { "type": "integer" },
+          "stdoutBytes": { "type": "integer" },
+          "stderrBytes": { "type": "integer" }
+        }
+      }
+    },
+    "exec.kill": {
+      "args": { "type": "object", "required": ["target"], "properties": { "target": { "$ref": "#/$defs/requestId", "description": "Request id of the exec.start to kill." }, "signal": { "enum": ["KILL", "TERM", "INT", "HUP"], "default": "KILL" } }, "additionalProperties": false },
+      "result": { "type": "object", "required": ["signaled"], "properties": { "signaled": { "type": "boolean", "description": "False when the command had already ended." } } }
+    },
+    "files.read": {
+      "args": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string" }, "offset": { "type": "integer", "minimum": 0 }, "length": { "type": "integer", "minimum": 0 } }, "additionalProperties": false },
+      "events": { "data": { "$ref": "#/$defs/dataEvent" } },
+      "result": { "type": "object", "required": ["size", "bytes", "eof"], "properties": { "size": { "type": "integer" }, "bytes": { "type": "integer" }, "eof": { "type": "boolean" } } }
+    },
+    "files.write": {
+      "args": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string" }, "mode": { "type": "integer", "minimum": 0, "maximum": 4095 }, "disposition": { "enum": ["overwrite", "create", "append"], "default": "overwrite" }, "parents": { "type": "boolean" } }, "additionalProperties": false },
+      "input": "the file body",
+      "events": { "credit": { "$ref": "#/$defs/creditEvent" } },
+      "result": { "type": "object", "required": ["bytes", "size"], "properties": { "bytes": { "type": "integer" }, "size": { "type": "integer" } } }
+    },
+    "files.list": {
+      "args": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string" }, "limit": { "type": "integer", "minimum": 1 } }, "additionalProperties": false },
+      "result": { "type": "object", "required": ["path", "entries", "truncated"], "properties": { "path": { "type": "string" }, "entries": { "type": "array", "items": { "$ref": "#/$defs/fileInfo" } }, "truncated": { "type": "boolean" } } }
+    },
+    "files.stat": {
+      "args": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string" }, "follow": { "type": "boolean" } }, "additionalProperties": false },
+      "result": { "$ref": "#/$defs/fileInfo" }
+    },
+    "files.mkdir": {
+      "args": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string" }, "mode": { "type": "integer", "minimum": 0, "maximum": 4095 }, "parents": { "type": "boolean" } }, "additionalProperties": false },
+      "result": { "type": "object", "properties": { "created": { "type": "boolean" } } }
+    },
+    "files.remove": {
+      "args": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string" }, "recursive": { "type": "boolean" } }, "additionalProperties": false },
+      "result": { "type": "object", "properties": { "removed": { "type": "boolean" } } }
+    },
+    "files.rename": {
+      "args": { "type": "object", "required": ["from", "to"], "properties": { "from": { "type": "string" }, "to": { "type": "string" }, "overwrite": { "type": "boolean" } }, "additionalProperties": false },
+      "result": { "type": "object", "properties": { "renamed": { "type": "boolean" } } }
+    },
+    "downloads.list": {
+      "description": "Lists ~/Downloads of the browser account.",
+      "args": { "$ref": "#/$defs/emptyObject" },
+      "result": { "type": "object", "required": ["files"], "properties": { "files": { "type": "array", "items": { "type": "object", "required": ["name", "size", "modified"], "properties": { "name": { "type": "string" }, "size": { "type": "integer" }, "modified": { "type": "integer", "description": "Seconds since the Unix epoch." } } } } } }
+    },
+    "downloads.put": {
+      "args": { "type": "object", "required": ["name", "size"], "properties": { "name": { "type": "string", "description": "A plain file name. Path separators are refused." }, "size": { "type": "integer", "minimum": 0 } }, "additionalProperties": false },
+      "input": "the file body",
+      "events": { "credit": { "$ref": "#/$defs/creditEvent" } },
+      "result": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string", "description": "Final name; a number is added when the name exists." } } }
+    },
+    "downloads.get": {
+      "args": { "type": "object", "required": ["name"], "properties": { "name": { "type": "string" } }, "additionalProperties": false },
+      "events": { "data": { "$ref": "#/$defs/dataEvent" } },
+      "result": { "type": "object", "required": ["bytes"], "properties": { "bytes": { "type": "integer" } } }
+    },
+    "input.paste": {
+      "description": "Makes the guest the owner of the clipboard with the input text and sends `ready` once, when the page should press Ctrl+V on the guest keyboard. The request ends after the application has asked for the text in a text format and the guest has served it, then the user's earlier clipboard is put back. An application that asks only for the formats does not end it. If no application asks for the text before the deadline (5 seconds plus 1 second per MiB), it fails with `io_error` and a message that lists the requested formats and the waiting time; the earlier clipboard is not put back then.",
+      "args": { "$ref": "#/$defs/emptyObject" },
+      "input": "the UTF-8 text",
+      "events": { "credit": { "$ref": "#/$defs/creditEvent" }, "ready": { "type": "null" } },
+      "result": { "type": "object" }
+    },
+    "clipboard.read": {
+      "args": { "$ref": "#/$defs/emptyObject" },
+      "events": { "data": { "$ref": "#/$defs/dataEvent" } },
+      "result": { "type": "object", "required": ["bytes"], "properties": { "bytes": { "type": "integer" } } }
+    },
+    "browser.tabs.list": {
+      "args": { "$ref": "#/$defs/emptyObject" },
+      "result": { "type": "object", "required": ["tabs"], "properties": { "tabs": { "type": "array", "items": { "type": "object", "required": ["id", "url", "title", "active"], "properties": { "id": { "type": "string" }, "url": { "type": "string" }, "title": { "type": "string" }, "active": { "type": "boolean" } } } } } }
+    },
+    "browser.tabs.new": {
+      "args": { "type": "object", "properties": { "url": { "type": "string" } }, "additionalProperties": false },
+      "result": { "type": "object", "required": ["tab"], "properties": { "tab": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" } } } } }
+    },
+    "browser.tabs.close": {
+      "args": { "type": "object", "required": ["tab"], "properties": { "tab": { "$ref": "#/$defs/tabId" } }, "additionalProperties": false },
+      "result": { "type": "object", "required": ["closed"], "properties": { "closed": { "type": "boolean", "description": "False when the tab stayed open, for example because of a before-unload prompt." } } }
+    },
+    "browser.tabs.activate": {
+      "args": { "type": "object", "required": ["tab"], "properties": { "tab": { "$ref": "#/$defs/tabId" } }, "additionalProperties": false },
+      "result": { "type": "object", "properties": { "activated": { "type": "boolean" } } }
+    },
+    "browser.navigate": {
+      "description": "URL schemes http, https, file and about:blank only.",
+      "args": { "allOf": [{ "$ref": "#/$defs/waitArgs" }, { "type": "object", "required": ["url"], "properties": { "url": { "type": "string" } } }] },
+      "result": { "$ref": "#/$defs/pageState" }
+    },
+    "browser.back": { "args": { "$ref": "#/$defs/waitArgs" }, "result": { "$ref": "#/$defs/pageState" } },
+    "browser.forward": { "args": { "$ref": "#/$defs/waitArgs" }, "result": { "$ref": "#/$defs/pageState" } },
+    "browser.reload": { "args": { "$ref": "#/$defs/waitArgs" }, "result": { "$ref": "#/$defs/pageState" } },
+    "browser.screenshot": {
+      "args": { "type": "object", "properties": { "tab": { "$ref": "#/$defs/tabId" }, "clip": { "type": "object", "required": ["x", "y", "width", "height"], "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "width": { "type": "number", "exclusiveMinimum": 0 }, "height": { "type": "number", "exclusiveMinimum": 0 } }, "description": "CSS pixels from the top left of the visible area." } }, "additionalProperties": false },
+      "events": { "data": { "$ref": "#/$defs/dataEvent" } },
+      "result": { "type": "object", "required": ["format", "bytes", "width", "height"], "properties": { "format": { "const": "png" }, "bytes": { "type": "integer" }, "width": { "type": "integer" }, "height": { "type": "integer" } } }
+    },
+    "browser.read": {
+      "description": "Summarizes the accessibility tree: visible text, links, buttons and input fields in document order. No script runs in the page and no cookie or storage value is returned.",
+      "args": { "type": "object", "properties": { "tab": { "$ref": "#/$defs/tabId" }, "maxNodes": { "type": "integer", "minimum": 1, "maximum": 5000, "default": 500 } }, "additionalProperties": false },
+      "result": { "type": "object", "required": ["tab", "url", "title", "nodes", "truncated"], "properties": { "tab": { "type": "string" }, "url": { "type": "string" }, "title": { "type": "string" }, "nodes": { "type": "array", "items": { "$ref": "#/$defs/readNode" } }, "truncated": { "type": "boolean" } } }
+    },
+    "browser.click": {
+      "description": "Click an element by `ref` or a point by `x` and `y` (CSS pixels, not both).",
+      "args": { "type": "object", "properties": { "tab": { "$ref": "#/$defs/tabId" }, "ref": { "type": "string" }, "x": { "type": "number", "minimum": 0 }, "y": { "type": "number", "minimum": 0 }, "button": { "enum": ["left", "right", "middle"], "default": "left" }, "clickCount": { "type": "integer", "minimum": 1, "maximum": 3 } }, "additionalProperties": false },
+      "result": { "type": "object", "required": ["x", "y"], "properties": { "x": { "type": "number" }, "y": { "type": "number" } } }
+    },
+    "browser.type": {
+      "description": "Types text as input events (any language). With `ref`, focuses that element first.",
+      "args": { "type": "object", "required": ["text"], "properties": { "tab": { "$ref": "#/$defs/tabId" }, "ref": { "type": "string" }, "text": { "type": "string", "maxLength": 1048576 } }, "additionalProperties": false },
+      "result": { "type": "object", "required": ["characters"], "properties": { "characters": { "type": "integer" } } }
+    },
+    "browser.fill": {
+      "description": "Replaces the content of an input field.",
+      "args": { "type": "object", "required": ["ref", "text"], "properties": { "tab": { "$ref": "#/$defs/tabId" }, "ref": { "type": "string" }, "text": { "type": "string", "maxLength": 1048576 } }, "additionalProperties": false },
+      "result": { "type": "object", "required": ["characters"], "properties": { "characters": { "type": "integer" } } }
+    },
+    "browser.key": {
+      "description": "One key or a chord such as Enter, ArrowDown, Control+A, Control+Shift+Z, Shift++.",
+      "args": { "type": "object", "required": ["key"], "properties": { "tab": { "$ref": "#/$defs/tabId" }, "key": { "type": "string" } }, "additionalProperties": false },
+      "result": { "type": "object", "required": ["key"], "properties": { "key": { "type": "string" } } }
+    },
+    "browser.scroll": {
+      "description": "Scrolls an element into view (`ref`) or turns the mouse wheel at a point (default: the middle of the view).",
+      "args": { "type": "object", "properties": { "tab": { "$ref": "#/$defs/tabId" }, "ref": { "type": "string" }, "x": { "type": "number" }, "y": { "type": "number" }, "deltaX": { "type": "number" }, "deltaY": { "type": "number" } }, "additionalProperties": false },
+      "result": { "type": "object", "properties": { "scrolled": { "type": "boolean" } } }
+    }
+  }
+}

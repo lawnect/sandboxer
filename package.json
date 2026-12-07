@@ -1,0 +1,45 @@
+{
+  "name": "sandboxer",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "sdk",
+    "examples/minimal-host"
+  ],
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "check": "svelte-check --tsconfig ./tsconfig.json --config web/svelte.config.ts",
+    "build": "vite build --config web/vite.config.ts",
+    "test:unit": "node --test web/test/*.test.ts sdk/test/*.test.ts",
+    "test:e2e": "playwright test --config web/test/playwright.config.ts",
+    "test:host": "playwright test --config web/test/host/playwright.config.ts",
+    "capture:host": "playwright test --config web/test/host/capture.config.ts",
+    "test:admin": "playwright test --config web/test/admin/playwright.config.ts",
+    "capture:admin": "playwright test --config web/test/admin/capture.config.ts"
+  },
+  "dependencies": {
+    "svelte": "^5.57.2",
+    "unkernel": "0.2.0-261128-df6d726"
+  },
+  "devDependencies": {
+    "@iconify-json/fluent": "^1.2.60",
+    "@playwright/test": "^1.55.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tailwindcss/vite": "^4.3.3",
+    "@tanstack/svelte-table": "^9.3.2",
+    "@types/node": "^24",
+    "bits-ui": "^2.24.0",
+    "cn": "^0.5.0",
+    "shadcn-svelte": "^1.7.1",
+    "svelte-check": "^4.7.6",
+    "svelte-sonner": "^1.2.3",
+    "tailwind-variants": "^3.3.1",
+    "tailwindcss": "^4.3.3",
+    "tw-animate-css": "^1.4.0",
+    "typescript": "^6.0.3",
+    "unplugin-icons": "^24.0.0",
+    "vite": "^8.3.4"
+  }
+}

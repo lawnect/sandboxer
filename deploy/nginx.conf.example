@@ -1,0 +1,56 @@
+# nginx로 TLS를 끝내는 예시다. 인증서 경로와 서버 이름을 바꿔 쓴다.
+# 서버는 127.0.0.1:8080에서 평문으로 받는다(sandboxer serve --listen 127.0.0.1:8080).
+# 같은 기계의 nginx는 서버의 기본 설정(--trusted-proxies가 루프백)으로 믿는 프록시가 된다. 다른 기계나 컨테이너의 nginx면
+# 서버에 --trusted-proxies <nginx 주소>를 준다. 그렇지 않으면 서버는 아래 X-Forwarded-*를 무시하고 접속 주소를 nginx 주소로 본다.
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# 접근 기록에서 /wisp/<세션 id>의 id를 가린다. 질의 문자열은 기록하지 않는다($uri는 질의를 뺀 경로다).
+map $uri $sandboxer_logged_uri {
+    ~^(?<prefix>/wisp/)[^/]+(?<rest>.*)$ "${prefix}[session]${rest}";
+    default $uri;
+}
+
+log_format sandboxer '$remote_addr [$time_local] "$request_method $sandboxer_logged_uri" $status $body_bytes_sent';
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name sandbox.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/sandbox.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/sandbox.example.com/privkey.pem;
+
+    access_log /var/log/nginx/sandboxer.access.log sandboxer;
+    # 오류 기록에는 요청 줄(세션 id 포함)이 실릴 수 있다. 이 서버 블록은 crit 이상만 남긴다.
+    error_log  /var/log/nginx/sandboxer.error.log crit;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        # 서버가 접속 주소와 https 여부를 알게 한다. nginx가 클라이언트와 직접 만나는 첫 프록시이므로 들어온 값에 덧붙이지 않고 덮어쓴다.
+        # nginx 앞에 또 다른 프록시(로드 밸런서)가 있으면 X-Forwarded-For는 $proxy_add_x_forwarded_for로 바꾸고,
+        # 그 프록시의 주소를 nginx의 set_real_ip_from에 적고 서버의 --trusted-proxies에는 nginx 주소를 적는다.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # 클라이언트가 실어 보낸 Forwarded(RFC 7239)는 넘기지 않는다. nginx는 이 머리글을 쓰지 않으므로 지운다.
+        proxy_set_header Forwarded "";
+        # Wisp 연결은 길게 열려 있다. 서버가 ping으로 끊어진 연결을 알아챈다.
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+        proxy_request_buffering off;
+    }
+}
+
+server {
+    listen 80;
+    server_name sandbox.example.com;
+    return 301 https://$host$request_uri;
+}

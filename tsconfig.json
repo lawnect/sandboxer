@@ -1,0 +1,41 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "lib": [
+      "DOM",
+      "DOM.Iterable",
+      "ES2023"
+    ],
+    "types": [
+      "node",
+      "svelte",
+      "unplugin-icons/types/svelte", "vite/client"
+    ],
+    "paths": {
+      "$lib/*": [
+        "./web/src/lib/*"
+      ]
+    }
+  },
+  "include": [
+    "web/**/*.ts",
+    "web/**/*.svelte",
+    "image/test/*.ts",
+    "protocol/*.ts",
+    "sdk/src",
+    "sdk/test",
+    "examples/minimal-host/src",
+    "examples/minimal-host/web/*.ts",
+    "examples/minimal-host/test"
+  ],
+  "exclude": [
+    "web/dist",
+    "node_modules"
+  ]
+}

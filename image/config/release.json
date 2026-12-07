@@ -1,0 +1,29 @@
+{
+  "version": "0.1.0-dev",
+  "release": "v0.2.0-261128-df6d726",
+  "commit": "df6d726178d9f37b141a8f3af5f355cc36590f67",
+  "base": {
+    "name": "debian",
+    "file": "debian.erofs",
+    "size": 77783040,
+    "sha256": "220c005af53267f26ab23afe540ca1ae8416463012f9ed1b7de2d19f0e055ab9",
+    "image": "debian-13.7-d52108f96c62d403"
+  },
+  "snapshot": "20261204T000000Z",
+  "builder": "buildpack-deps:trixie-curl@sha256:7b0be211f92be19e2698686857d77f3e2aaab4e61c5a7ad1b2c38d99032e4be0",
+  "chunkSize": 262144,
+  "archives": [
+    {
+      "name": "debian",
+      "suite": "trixie",
+      "sourceIndexSha256": "b449439c113900c8607c1005f7a1ec0704d0f3b7376ba312b2150c79e4e4e06c",
+      "sourceIndexBytes": 10538456
+    },
+    {
+      "name": "debian-security",
+      "suite": "trixie-security",
+      "sourceIndexSha256": "245cac3cf1ca7835deb5f87d3bbaf96c08ad1d5a57464db1060c33324877f726",
+      "sourceIndexBytes": 273620
+    }
+  ]
+}
