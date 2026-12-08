@@ -17,6 +17,9 @@ permissions: {}
 jobs:
   check:
     name: Verify Go and Web
+    # fork에서 온 PR은 여기서 돌지 않는다 — fork PR은 그 fork가 고친 워크플로로 실행된다. 외부 기여자 PR은
+    # 저장소 설정으로 승인 전까지 돌지 않고, 이 조건은 실수로 승인했을 때도 실행을 막는 두 번째 장치다.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     permissions:
       contents: read
